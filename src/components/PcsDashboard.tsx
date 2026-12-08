@@ -636,7 +636,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                                 <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-right">Elec RH%</th>
                                 <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-right">AC RH%</th>
                                 <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-right">DC RH%</th>
-                                <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-center">Dehumidification</th>
+                                <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-center">Dehumidification (s)</th>
                                 <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-center">Rotation Status</th>
                                 <th className="px-1.5 py-1 border-b border-prizm-border font-bold text-center">Actions</th>
                             </tr>
@@ -725,7 +725,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                                     <td className="px-1.5 py-1 text-right font-bold text-prizm-text">{hasVal(pcs.electronicsAreaHumidityPct) ? Number(pcs.electronicsAreaHumidityPct).toFixed(1) : "--"}</td>
                                     <td className="px-1.5 py-1 text-right font-bold text-prizm-text">{hasVal(pcs.acAreaHumidityPct) ? Number(pcs.acAreaHumidityPct).toFixed(1) : "--"}</td>
                                     <td className="px-1.5 py-1 text-right font-bold text-prizm-text">{hasVal(pcs.dcAreaHumidityPct) ? Number(pcs.dcAreaHumidityPct).toFixed(1) : "--"}</td>
-                                    <td className="px-1.5 py-1 text-center font-bold text-prizm-text">{pcs.dehumidificationStatus || "--"}{hasVal(pcs.dehumidificationTimerSeconds) ? ` · ${Math.round(Number(pcs.dehumidificationTimerSeconds))}s` : ""}</td>
+                                    <td className="px-1.5 py-1 text-center font-bold text-prizm-text">{hasVal(pcs.dehumidificationTimerSeconds) ? `${Math.round(Number(pcs.dehumidificationTimerSeconds))}` : "—"}</td>
 
                                     <td className="px-1.5 py-1 text-center">
                                         <div className="flex justify-center items-center gap-1.5">
@@ -1145,7 +1145,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                                     <span className="text-prizm-text-muted">Humidity E / AC / DC</span>
                                     <span className="text-right font-bold text-prizm-text">{[pcs.electronicsAreaHumidityPct, pcs.acAreaHumidityPct, pcs.dcAreaHumidityPct].map(value => hasVal(value) ? Number(value).toFixed(1) : "--").join(" / ")} %</span>
                                     <span className="text-prizm-text-muted">Dehumidification</span>
-                                    <span className="text-right font-bold text-prizm-text">{pcs.dehumidificationStatus || "Not reported"}{hasVal(pcs.dehumidificationTimerSeconds) ? ` · ${Math.round(Number(pcs.dehumidificationTimerSeconds))}s` : ""}</span>
+                                    <span className="text-right font-bold text-prizm-text">{hasVal(pcs.dehumidificationTimerSeconds) ? `${Math.round(Number(pcs.dehumidificationTimerSeconds))}s` : "—"}</span>
                                 </div>
                                 <div className={`mt-3 border-t pt-2 text-center text-[7px] font-bold uppercase ${isOpen ? "border-prizm-primary/30 text-prizm-primary" : "border-prizm-border text-prizm-text-muted"}`}>
                                     {isOpen ? "Close drill-down" : "Open drill-down"}
