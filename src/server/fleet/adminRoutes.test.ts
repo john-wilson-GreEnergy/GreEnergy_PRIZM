@@ -54,6 +54,16 @@ try{
  assert.equal((await req('POST',{kind:'password',email:action.email,password:'xyz789',confirmationPassword:password})).status,200);
  await sessions.login(action.email,'xyz789','reset-six-character-test');
  const listed=await req('GET');assert.equal(listed.status,200);assert(!JSON.stringify(listed.body).includes('digest'));assert(!JSON.stringify(listed.body).includes('salt'));
+ const oldRole=(await readAccounts(file)).find(a=>a.email===action.email)!;
+ assert.equal(oldRole.lanRole,'technician','New Fleet accounts default to Technician');
+ const roleAction={kind:'lan-role',email:action.email,role:'operator',confirmationPassword:password};
+ assert.equal((await req('POST',{...roleAction,role:'administrator'})).status,400);
+ assert.equal((await req('POST',{...roleAction,confirmationPassword:'incorrect'})).status,403);
+ assert.equal((await req('POST',roleAction)).status,200);
+ const newRole=(await readAccounts(file)).find(a=>a.email===action.email)!;
+ assert.equal(newRole.lanRole,'operator');
+ assert.deepEqual(newRole.grants,oldRole.grants);
+ assert.deepEqual(newRole.remoteControlSites,oldRole.remoteControlSites);
  for(let i=0;i<16;i++){now+=60000;await sessions.monitoring(admin.token);}
  assert.equal((await req('GET')).status,200,'Account listing remains available during the shift');
  assert.equal((await req('POST',{...action,confirmationPassword:'incorrect'})).status,403,'Account changes still require password confirmation');

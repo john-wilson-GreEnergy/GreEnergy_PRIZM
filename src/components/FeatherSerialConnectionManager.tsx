@@ -13,15 +13,25 @@ function formatDuration(seconds: number | null | undefined) {
   return [days ? `${days}d` : "", hours || days ? `${hours}h` : "", `${minutes}m`].filter(Boolean).join(" ");
 }
 
+const ctSwapLabels = { enabled: "Enabled", disabled: "Disabled", "not-configured": "Not configured", unknown: "Unknown" };
+
 export default function FeatherSerialConnectionManager({ active }: { active: boolean }) {
   const [targets, setTargets] = useState<Target[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const byIp = new Map(rows.map(row => [row.ip, row]));
+  const visibleTargets = targets.filter(target => !selected.size || selected.has(target.ip))
+    .map(target => byIp.get(target.ip) ?? target);
+  const mergeRows = (results: Row[]) => setRows(current => {
+    const merged = new Map(current.map(row => [row.ip, row]));
+    results.forEach(row => merged.set(row.ip, row));
+    return Array.from(merged.values());
+  });
   const [username, setUsername] = useState("moxa");
   const [sshPassword, setSshPassword] = useState("");
   const [sudoPassword, setSudoPassword] = useState("");
   const [desired, setDesired] = useState("rxtx");
-  const [busy, setBusy] = useState<"targets" | "scan" | "apply" | null>(null);
+  const [busy, setBusy] = useState<"targets" | "scan" | "apply" | "ct-swap" | null>(null);
   const [message, setMessage] = useState<any>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -45,7 +55,7 @@ export default function FeatherSerialConnectionManager({ active }: { active: boo
       const response = await fetch("/api/local/feather-serial/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, sshPassword, targetIps: selected.size ? Array.from(selected) : undefined }) });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || "Scan failed.");
-      setRows(data.rows || []);
+      mergeRows(data.rows || []);
       setMessage({ ok: true, text: `Scanned ${data.count} Feather targets.` });
     } catch (error: any) { setMessage({ error: error.message }); }
     finally { setBusy(null); }
@@ -57,7 +67,7 @@ export default function FeatherSerialConnectionManager({ active }: { active: boo
       const response = await fetch("/api/local/feather-serial/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, sshPassword, sudoPassword, desired, targetIps: Array.from(selected), confirmed: true, requestedBy: "local-prizm" }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Apply failed.");
-      setRows(data.verification || []);
+      mergeRows(data.verification || []);
       const changed = (data.results || []).filter((row: any) => row.action === "changed").length;
       const skipped = (data.results || []).filter((row: any) => row.action === "skipped").length;
       const failed = (data.results || []).filter((row: any) => !row.success).length;
@@ -68,6 +78,20 @@ export default function FeatherSerialConnectionManager({ active }: { active: boo
 
   const arrays = useMemo<number[]>(() => Array.from(new Set<number>(targets.flatMap(target => target.arrayIndex === null ? [] : [target.arrayIndex]))).sort((a, b) => a - b), [targets]);
   const toggle = (ips: string[]) => setSelected(current => { const next = new Set(current); const all = ips.every(ip => next.has(ip)); ips.forEach(ip => all ? next.delete(ip) : next.add(ip)); return next; });
+  const swapCt = async () => {
+    if (busy || selected.size !== 1) return;
+    const targetIps = Array.from(selected);
+    if (!window.confirm(`Enable HVAC CT swap on ${targetIps[0]}? Tomcat will restart on this Feather if the setting changes.`)) return;
+    setBusy("ct-swap"); setMessage(null);
+    try {
+      const response = await fetch("/api/local/feather-serial/ct-swap", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({username,sshPassword,sudoPassword,targetIps,confirmed:true}) });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || "CT swap failed.");
+      setRows(current => current.map(row => row.ip === targetIps[0] ? { ...row, ctSwap: "enabled" } : row));
+      setMessage({ok:true,text:data.message});
+    } catch (error:any) { setMessage({error:error.message}); }
+    finally { setBusy(null); setSudoPassword(""); }
+  };
   const selectAll = () => setSelected(new Set(targets.map(target => target.ip)));
   const deselectAll = () => setSelected(new Set());
   const toggleDetails = (ip: string) => setExpanded(current => { const next = new Set(current); next.has(ip) ? next.delete(ip) : next.add(ip); return next; });
@@ -85,7 +109,12 @@ export default function FeatherSerialConnectionManager({ active }: { active: boo
         <div className="border-t border-prizm-border pt-4"><label className="text-xs font-bold">New serial connection type<select value={desired} onChange={event => setDesired(event.target.value)} className="mt-1 w-full rounded border border-prizm-border bg-white p-2"><option value="rxtx">rxtx</option><option value="pjc">pjc</option><option value="rodbus">rodbus</option></select></label><label className="mt-3 block text-xs font-bold">Sudo password <span className="font-normal text-prizm-text-muted">(cleared after run)</span><input type="password" value={sudoPassword} onChange={event => setSudoPassword(event.target.value)} className="mt-1 w-full rounded border border-prizm-border bg-white p-2"/></label><p className="mt-3 text-[11px] text-prizm-text-muted">The command skips devices already set to <strong>{desired}</strong>, restarts Tomcat only where a change is made, and waits up to 90 seconds for recovery.</p><button onClick={apply} disabled={busy !== null || !selected.size} className="mt-3 w-full rounded bg-prizm-danger px-3 py-2 text-xs font-bold text-white disabled:opacity-40">{busy === "apply" ? "Applying and verifying…" : `Apply ${desired} to ${selected.size} target${selected.size === 1 ? "" : "s"}`}</button></div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-prizm-border bg-prizm-surface"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-prizm-border p-3"><span className="text-xs font-bold uppercase">Inventory ({rows.length || targets.length}) · {selected.size} selected</span><div className="flex items-center gap-3"><button type="button" onClick={selectAll} disabled={!targets.length} className="rounded border border-prizm-primary px-2 py-1 text-[10px] font-bold uppercase text-prizm-primary disabled:opacity-40">Select all</button><button type="button" onClick={deselectAll} disabled={!selected.size} className="rounded border border-prizm-border px-2 py-1 text-[10px] font-bold uppercase text-prizm-text-muted disabled:opacity-40">Deselect all</button><span className="text-[10px] text-prizm-text-muted">CS = segment 0 · values: rxtx / pjc / rodbus</span></div></div><div className="max-h-[650px] overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-prizm-surface-strong"><tr><th className="p-2">Select</th><th className="p-2">Array / Segment</th><th className="p-2">IP</th><th className="p-2">serialConnectionType</th><th className="p-2">Tomcat 8</th><th className="p-2">Result</th></tr></thead><tbody>{(rows.length ? rows : targets).map((item: any) => <tr key={item.ip} className="border-t border-prizm-border"><td className="p-2"><input type="checkbox" checked={selected.has(item.ip)} onChange={() => toggle([item.ip])}/></td><td className="p-2 font-bold">A{item.arrayIndex ?? "?"} / {item.segmentIndex === 0 ? "CS" : `ES${item.segmentIndex ?? "?"}`}</td><td className="p-2 font-mono">{item.ip}</td><td className="p-2 font-bold">{item.serialConnectionType || "Not scanned"}</td><td className={`p-2 font-bold ${item.tomcatRunning ? "text-emerald-600" : item.tomcatStatus ? "text-prizm-danger" : "text-prizm-text-muted"}`}>{item.tomcatStatus || "Not scanned"}</td><td className="max-w-xs p-2 text-prizm-text-muted">{item.error || (item.reachable ? "OK" : "—")}</td></tr>)}</tbody></table></div></div>
+      <div className="overflow-hidden rounded-lg border border-prizm-border bg-prizm-surface"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-prizm-border p-3"><span className="text-xs font-bold uppercase">Inventory ({visibleTargets.length}) · {selected.size} selected</span><div className="flex items-center gap-3"><button type="button" onClick={selectAll} disabled={!targets.length} className="rounded border border-prizm-primary px-2 py-1 text-[10px] font-bold uppercase text-prizm-primary disabled:opacity-40">Select all</button><button type="button" onClick={deselectAll} disabled={!selected.size} className="rounded border border-prizm-border px-2 py-1 text-[10px] font-bold uppercase text-prizm-text-muted disabled:opacity-40">Deselect all</button><span className="text-[10px] text-prizm-text-muted">CS = segment 0 · values: rxtx / pjc / rodbus</span></div></div><div className="max-h-[650px] overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-prizm-surface-strong"><tr><th className="p-2">Select</th><th className="p-2">Array / Segment</th><th className="p-2">IP</th><th className="p-2">serialConnectionType</th><th className="p-2">Tomcat</th><th className="p-2">HVAC CT swap</th><th className="p-2">Result</th></tr></thead><tbody>{visibleTargets.map((item: any) => <tr key={item.ip} className="border-t border-prizm-border"><td className="p-2"><input type="checkbox" checked={selected.has(item.ip)} onChange={() => toggle([item.ip])}/></td><td className="p-2 font-bold">A{item.arrayIndex ?? "?"} / {item.segmentIndex === 0 ? "CS" : `ES${item.segmentIndex ?? "?"}`}</td><td className="p-2 font-mono">{item.ip}</td><td className="p-2 font-bold">{item.serialConnectionType || "Not scanned"}</td><td className={`p-2 font-bold ${item.tomcatRunning ? "text-emerald-600" : item.tomcatStatus ? "text-prizm-danger" : "text-prizm-text-muted"}`}>{item.tomcatStatus || "Not scanned"}</td><td className="p-2 font-bold">{ctSwapLabels[item.ctSwap as keyof typeof ctSwapLabels] ?? (item.reachable === undefined ? "Not scanned" : "Unknown")}</td><td className="max-w-xs p-2 text-prizm-text-muted">{item.error || (item.reachable ? "OK" : "—")}</td></tr>)}</tbody></table></div></div>
+    </div>
+    <div className="rounded-lg border border-prizm-border bg-prizm-surface p-4">
+      <h3 className="text-sm font-bold">HVAC CT swap</h3>
+      <p className="mt-1 text-xs text-prizm-text-muted">Select exactly one Feather to swap the HVAC 1 and HVAC 2 amperage readings. This does not change the serial mode.</p>
+      <button type="button" onClick={swapCt} disabled={!!busy || selected.size !== 1} className="mt-2 rounded border border-prizm-border px-3 py-2 text-xs font-bold disabled:opacity-40">{busy === "ct-swap" ? "Applying and verifying…" : "Review HVAC CT swap"}</button>
     </div>
     {rows.length > 0 && <div className="overflow-hidden rounded-lg border border-prizm-border bg-prizm-surface">
       <div className="border-b border-prizm-border p-3"><h3 className="text-xs font-bold uppercase">Tomcat uptime & Feather call history</h3><p className="mt-1 text-[11px] text-prizm-text-muted">Select a scanned controller to inspect the device families reported by its live /feather/status page.</p></div>

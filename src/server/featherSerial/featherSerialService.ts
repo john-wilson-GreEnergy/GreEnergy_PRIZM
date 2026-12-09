@@ -18,6 +18,7 @@ export type FeatherSerialInventoryRow = FeatherSerialTarget & {
   reachable: boolean;
   serialConnectionType: string | null;
   parameterValid: boolean;
+  ctSwap?: "enabled" | "disabled" | "not-configured" | "unknown";
   tomcatStatus: string;
   tomcatRunning: boolean;
   tomcatActiveSince: string | null;
@@ -160,6 +161,20 @@ const scanCommand = [
   `xml=${XML_PATH}`,
   `param=${PARAMETER_NAME}`,
   `if [ -r "$xml" ]; then value=$(sed -n 's/.*name="'"$param"'"[^>]*value="\\([^"]*\\)".*/\\1/p' "$xml" | head -n 1); else value=__UNREADABLE__; fi`,
+  String.raw`if [ -r "$xml" ]; then awk '
+    /<!--/ { comment=1 }
+    !comment {
+      if (index($0,"feather.modbusv1.swapCTreadings")) {
+        n++
+        if ($0 ~ /<Parameter[[:space:]]+name="feather\.modbusv1\.swapCTreadings"[[:space:]]+value="true"[[:space:]]*\/>/) state="enabled"
+        else if ($0 ~ /<Parameter[[:space:]]+name="feather\.modbusv1\.swapCTreadings"[[:space:]]+value="false"[[:space:]]*\/>/) state="disabled"
+        else state="unknown"
+      }
+    }
+    /-->/ { comment=0 }
+    /<\/Context>/ && !comment { closed=1 }
+    END { print "CT_SWAP=" (!closed || n>1 ? "unknown" : n==1 ? state : "not-configured") }
+  ' "$xml" || printf 'CT_SWAP=unknown\n'; else printf 'CT_SWAP=unknown\n'; fi`,
   `status=$(systemctl is-active tomcat8 2>/dev/null || true)`,
   `if [ -z "$status" ]; then service tomcat8 status >/dev/null 2>&1 && status=active || status=inactive; fi`,
   `active_since=$(systemctl show tomcat8 -p ActiveEnterTimestamp --value 2>/dev/null || true)`,
@@ -203,6 +218,7 @@ async function fetchFeatherStatus(ip: string): Promise<FeatherStatusSnapshot> {
 }
 
 function parseScan(target: FeatherSerialTarget, stdout: string, featherStatus: FeatherStatusSnapshot): FeatherSerialInventoryRow {
+  const ctSwap = stdout.match(/^CT_SWAP=(enabled|disabled|not-configured)$/m)?.[1] as FeatherSerialInventoryRow["ctSwap"];
   const serial = stdout.match(/^SERIAL=(.*)$/m)?.[1]?.trim() || null;
   const tomcat = stdout.match(/^TOMCAT=(.*)$/m)?.[1]?.trim() || "unknown";
   const activeSince = stdout.match(/^TOMCAT_ACTIVE_SINCE=(.*)$/m)?.[1]?.trim() || null;
@@ -212,6 +228,7 @@ function parseScan(target: FeatherSerialTarget, stdout: string, featherStatus: F
     reachable: true,
     serialConnectionType: serial === "__UNREADABLE__" || !serial ? null : serial,
     parameterValid: SERIAL_CONNECTION_TYPES.includes(serial as SerialConnectionType),
+    ctSwap: ctSwap ?? "unknown",
     tomcatStatus: tomcat,
     tomcatRunning: tomcat === "active",
     tomcatActiveSince: activeSince,
@@ -295,6 +312,64 @@ function applyCommand(desired: SerialConnectionType) {
     `test "$verify" = '${desired}' || { echo "RESULT=verify-failed VALUE=${"$"}verify BACKUP=${"$"}backup"; exit 23; }`,
     `echo "RESULT=changed VALUE=${"$"}verify TOMCAT=${"$"}status BACKUP=${"$"}backup"`,
   ].join("; ");
+}
+
+export function ctSwapCommand() {
+  return String.raw`set -eu
+xml='${XML_PATH}'
+key='feather.modbusv1.swapCTreadings'
+test -f "$xml"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+awk -v key="$key" '
+  index($0,key) {
+    if (++matches > 1 || $0 !~ /^[[:space:]]*<Parameter[[:space:]]+name="feather\.modbusv1\.swapCTreadings"[[:space:]]+value="(true|false)"[[:space:]]*\/>[[:space:]]*$/) { bad=1; exit 21 }
+    sub(/value="false"/, "value=\"true\"")
+  }
+  /^[[:space:]]*<\/Context>[[:space:]]*$/ {
+    if (!matches) print "  <Parameter name=\"" key "\" value=\"true\" />"
+    closes++
+  }
+  {print}
+  END { if (bad || closes != 1) exit 21 }
+' "$xml" > "$tmp"
+cmp -s "$xml" "$tmp" && { echo RESULT=skipped; exit 0; }
+unit=
+for candidate in tomcat.service tomcat9.service tomcat8.service; do
+  if systemctl is-active --quiet "$candidate"; then unit=$(systemctl show "$candidate" -p Id --value); break; fi
+done
+case "$unit" in tomcat.service|tomcat8.service|tomcat9.service) ;; *) echo RESULT=tomcat-not-active; exit 22;; esac
+backup=$(mktemp "$xml.prizm-ct-backup.XXXXXX")
+cp -p "$xml" "$backup"
+echo "BACKUP=$backup"
+install -o "$(stat -c %u "$xml")" -g "$(stat -c %g "$xml")" -m "$(stat -c %a "$xml")" "$tmp" "$xml"
+systemctl restart "$unit"
+attempt=0
+until systemctl is-active --quiet "$unit"; do
+  attempt=$((attempt+1)); test "$attempt" -lt 18; sleep 5
+done
+cmp -s "$xml" "$tmp"
+echo 'RESULT=changed TOMCAT=active'`;
+}
+
+export async function enableFeatherCtSwap(input: {credentials: Credentials; targetIps: string[]}) {
+  if (input.targetIps.length !== 1 || !getFeatherSerialTargets().some(target => target.ip === input.targetIps[0])) {
+    throw new Error("Select exactly one Feather from the current site inventory.");
+  }
+  const ip = input.targetIps[0];
+  const encoded = Buffer.from(ctSwapCommand()).toString("base64");
+  const remote = `sudo -S -p '' sh -c "$(printf '%s' '${encoded}' | base64 -d)"`;
+  try {
+    const response = await runSsh(ip, input.credentials, remote, `${input.credentials.sudoPassword ?? input.credentials.sshPassword ?? ""}\n`, 150000);
+    const changed = /^RESULT=changed TOMCAT=active$/m.test(response.stdout);
+    const skipped = /^RESULT=skipped$/m.test(response.stdout);
+    if (!changed && !skipped) throw new Error("CT swap could not be verified.");
+    audit({ip, operation:"enable-hvac-ct-swap", changed, at:new Date().toISOString()});
+    return {changed, message:changed ? "HVAC CT swap enabled; Tomcat verified active." : "HVAC CT swap already enabled; Tomcat was not restarted."};
+  } catch (error) {
+    audit({ip, operation:"enable-hvac-ct-swap", success:false, at:new Date().toISOString()});
+    throw error;
+  }
 }
 
 function audit(record: any) {

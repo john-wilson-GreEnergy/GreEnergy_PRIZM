@@ -1,5 +1,5 @@
 import { markPerf } from '../lib/perf';
-import {remoteReadOnlyWorkspace} from '../lib/fleetWorkspace';
+import {remoteReadOnlyWorkspace,technicianWorkspace} from '../lib/fleetWorkspace';
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {usePresentation,useReviewTarget} from '../lib/workspacePreferences';
 import {EquipmentToolbar} from './WorkspaceTableTools';
@@ -568,7 +568,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                     </div>
                 )}
                 
-                {selectedIds.size > 0 && !remoteReadOnlyWorkspace() && (
+                {selectedIds.size > 0 && !remoteReadOnlyWorkspace() && !technicianWorkspace() && (
                     <div className="flex items-center justify-between px-1.5 py-0.5 bg-[#001a1a] border border-prizm-border shadow-md z-[60] relative saturate-150 rounded">
                        <div className="flex items-center gap-4">
                           <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-widest">{selectedIds.size} Selected</span>
@@ -731,7 +731,8 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                                     <td className="px-1.5 py-1 text-center">
                                         <div className="flex justify-center items-center gap-2">
                                             <button
-                                              disabled={remoteReadOnlyWorkspace()||rot === "IN"}
+                                              hidden={technicianWorkspace()}
+                                              disabled={remoteReadOnlyWorkspace()||technicianWorkspace()||rot === "IN"}
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 setModalAction('in');
@@ -743,7 +744,8 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                                               In
                                             </button>
                                             <button
-                                              disabled={remoteReadOnlyWorkspace()||rot === "OUT"}
+                                              hidden={technicianWorkspace()}
+                                              disabled={remoteReadOnlyWorkspace()||technicianWorkspace()||rot === "OUT"}
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 setModalAction('out');
@@ -1156,7 +1158,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                 )}
                 {oneLinePcs && (
                     <div className="flex flex-wrap gap-1 rounded border border-prizm-border bg-prizm-surface-strong p-1">
-                        {(["overview", "electrical", "thermal", "diagnostics", "controls"] as const).map((tab) => (
+                        {(["overview", "electrical", "thermal", "diagnostics", "controls"] as const).filter(tab => tab !== "controls" || !technicianWorkspace()).map((tab) => (
                             <button key={tab} type="button" onClick={() => setPcsDetailTab(tab)} className={`rounded px-3 py-1.5 text-[8px] font-bold uppercase transition-colors ${pcsDetailTab === tab ? "bg-prizm-primary text-white shadow-sm" : "text-prizm-text-muted hover:bg-prizm-surface hover:text-prizm-text"}`}>{tab}</button>
                         ))}
                     </div>
@@ -1209,7 +1211,7 @@ export default function PcsDashboard({ active = true }: { active?: boolean }) {
                         ].map(([label, value]) => <div key={label} className="rounded border border-prizm-border bg-prizm-surface-strong p-3"><div className="text-[7px] font-bold uppercase text-prizm-text-muted">{label}</div><div className="mt-1 text-sm font-extrabold text-prizm-text">{value}</div></div>)}
                     </div>
                 )}
-                {oneLinePcs && pcsDetailTab === "controls" && !remoteReadOnlyWorkspace() && (
+                {oneLinePcs && pcsDetailTab === "controls" && !remoteReadOnlyWorkspace() && !technicianWorkspace() && (
                     <div className="rounded border border-prizm-border bg-prizm-surface p-4">
                         <div className="mb-3 text-[8px] font-bold uppercase text-prizm-text-muted">PCS rotation controls · Array {oneLinePcs.arrayIndex} / PCS {oneLinePcs.pcsIndex}</div>
                         <div className="flex flex-wrap gap-2">

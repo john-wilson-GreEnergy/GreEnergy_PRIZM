@@ -3,7 +3,7 @@ import {usePresentation,useReviewTarget} from '../lib/workspacePreferences';
 import {TableDensity,TableDisplay} from './WorkspaceTableTools';
 import {PageScrollTable} from './PageScrollTable';
 import {isLocalOperationsReview} from '../lib/operationsReview';
-import {workspaceReadUrl,remoteReadOnlyWorkspace} from '../lib/fleetWorkspace';
+import {workspaceReadUrl,remoteReadOnlyWorkspace,technicianWorkspace} from '../lib/fleetWorkspace';
 import { ServerOff, Search, ChevronRight, Download, RefreshCw, Layers, Lock, Unlock, CheckCircle2, XCircle, TriangleAlert, Activity, X } from "lucide-react";
 import StringDetailDashboard from "./StringDetailDashboard";
 import DeferredStringTimeline from "./DeferredStringTimeline";
@@ -320,7 +320,7 @@ export default function StringDashboard({ active = true }: { active?: boolean })
     }, setBalancingVerificationError);
   }, [balancingVerificationId]);
 
-  const [isAdvancedMode, setIsAdvancedMode] = useState(() => !remoteReadOnlyWorkspace()&&localStorage.getItem("prizm_advanced_mode") === "true");
+  const [isAdvancedMode, setIsAdvancedMode] = useState(() => !remoteReadOnlyWorkspace()&&!technicianWorkspace()&&localStorage.getItem("prizm_advanced_mode") === "true");
   useEffect(() => {
     localStorage.setItem("prizm_advanced_mode", isAdvancedMode ? "true" : "false");
   }, [isAdvancedMode]);
@@ -997,7 +997,7 @@ const handleManualRefresh = async () => {
             <Layers size={14} />
           </button>
           <button
-            hidden={remoteReadOnlyWorkspace()}
+            hidden={remoteReadOnlyWorkspace()||technicianWorkspace()}
             onClick={() => setIsAdvancedMode(!isAdvancedMode)}
             className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded border transition-colors cursor-pointer shrink-0 ${
               isAdvancedMode
@@ -1033,7 +1033,7 @@ const handleManualRefresh = async () => {
                  Clear
               </button>
            </div>
-           <div hidden={remoteReadOnlyWorkspace()} className="flex flex-wrap items-center gap-2">
+           <div hidden={remoteReadOnlyWorkspace()||technicianWorkspace()} className="flex flex-wrap items-center gap-2">
               <span className="text-[9px] uppercase tracking-widest text-slate-100 font-bold">Rotation</span>
               <button
                   disabled={selectedIds.size === 0 || !rotationCapabilities?.strings?.single || !!commandPending}

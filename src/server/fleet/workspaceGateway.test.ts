@@ -40,7 +40,7 @@ let auth=await login();
 const directory=await mkdtemp(path.join(tmpdir(),'prizm-workspace-test-'));
 const app=express();
 for(const [index,s] of sites.entries())app.use('/w'+index,createWorkspaceGateway(sessions,s,workspaces[index],fleetOrigin,async e=>{if(auditFails)throw Error('Audit unavailable');events.push(e);},async(req,res,recheck)=>{
-  await recheck();calls.push(index);res.json({site:s.siteId,method:req.method,path:req.url});
+  await recheck();calls.push(index);res.json({site:s.siteId,method:req.method,path:req.url,actor:res.locals.prizmGuidanceActor});
 },true));
 let identityMatches=true,backendCalls=0;
 app.use('/backend',collectorWorkspace(workspaces[0].token,()=>identityMatches,(_req,res)=>{backendCalls++;res.json({site:'site-1'});}));
@@ -113,6 +113,45 @@ try{
     now=expiry;
     assert.equal((await request(0,'POST','/api/local/balancing',{'X-Prizm-Csrf':auth.csrf})).status,401);
     assert.equal(calls.length,before+1,'Expired command never reaches the collector');
+  }
+  account.grants.push({capability:'workspace.full',siteId:'site-2',blockId:'1',scope:{kind:'block'}});
+  const restricted=[['POST','/api/local/strings/rotation'],['POST','/api/local/pcs/rotation'],['POST','/api/local/strings/contactors'],['POST','/api/local/ems-apps/power-control'],['POST','/api/local/ems-apps/enabled-status'],['GET','/tools/controls/ems/array/1/contactors/open']];
+  const maintenance=['/api/local/safety-fault-clear/execute','/api/local/feather-serial/scan','/api/local/feather-serial/apply','/api/local/feather-serial/ct-swap','/api/local/iologik/firmware/scan','/api/local/iologik/configuration/apply','/api/local/iologik/firmware/apply'];
+  for(const role of ['operator','technician'] as const){
+    account.lanRole=role;account.version++;auth=await login();
+    const headers={'X-Prizm-Csrf':auth.csrf};
+    for(const index of [0,1]){
+      const context=await request(index,'GET','/api/fleet/workspace-context');
+      assert.equal(JSON.parse(context.body).lanRole,role);
+      for(const [method,url] of restricted){
+        const count=calls.length;
+        assert.equal((await request(index,method,url,headers)).status,role==='operator'?200:403,`${role} site ${index} ${url}`);
+        assert.equal(calls.length,count+(role==='operator'?1:0));
+      }
+      for(const url of maintenance){
+        assert.equal((await request(index,'POST',url,headers)).status,200,`${role} site ${index} ${url}`);
+        assert.equal(calls.at(-1),index);
+      }
+    }
+  }
+  const endpoint='/api/local/site-data/ems-notifications';
+  for(const index of [0,1]){
+    const headers={'X-Prizm-Csrf':auth.csrf,'X-Prizm-Guidance-Actor':'spoof'};
+    assert.equal((await request(index,'GET',endpoint,headers)).status,200);
+    for(const url of [endpoint,endpoint.toUpperCase(),endpoint+'/']){
+      const count=calls.length;
+      assert.equal((await request(index,'PUT',url,headers)).status,403);
+      assert.equal(calls.length,count);
+    }
+  }
+  account.fleetAdmin=true;account.version++;auth=await login();
+  for(const index of [0,1]){
+    const headers={'X-Prizm-Csrf':auth.csrf,'X-Prizm-Guidance-Actor':'spoof'};
+    assert.equal((await request(index,'PUT',endpoint)).status,403);
+    const saved=await request(index,'PUT',endpoint,headers);
+    assert.equal(saved.status,200);
+    assert.notEqual(JSON.parse(saved.body).actor,'spoof');
+    assert.ok(JSON.parse(saved.body).actor);
   }
   account.disabled=true;
   assert.equal((await request(0,'GET','/api/local/site-data/pcs',{'X-Prizm-Csrf':auth.csrf})).status,401);

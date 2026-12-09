@@ -9,9 +9,9 @@ import {FLEET_MIN_PASSWORD_LENGTH} from '../../core/security/fleetPasswordPolicy
 export function parseAdminAction(body:unknown,workspaceSites:Set<string>):{action:FleetAccountAction;confirmationPassword:string}{
   if(!body||typeof body!=='object'||Array.isArray(body))throw new AccessError(400,'Invalid account request');
   const b=body as Record<string,unknown>;
-  if(!['add','invite','setup','access','enable','disable','password','remote-controls'].includes(String(b.kind))||typeof b.email!=='string'||typeof b.confirmationPassword!=='string')throw new AccessError(400,'Invalid account request');
+  if(!['add','invite','setup','access','enable','disable','password','remote-controls','lan-role'].includes(String(b.kind))||typeof b.email!=='string'||typeof b.confirmationPassword!=='string')throw new AccessError(400,'Invalid account request');
   const email=normalizeLocalEmail(b.email);if(!email)throw new AccessError(400,'Valid email required');
-  const fields=['kind','email','confirmationPassword',...(b.kind==='remote-controls'?['siteIds']:[]),...(['add','invite','access'].includes(String(b.kind))?['siteIds','workspaceIds',...('remoteAccess' in b?['remoteAccess']:[])]:[]),...(['add','password'].includes(String(b.kind))?['password']:[])];
+  const fields=['kind','email','confirmationPassword',...(b.kind==='lan-role'?['role']:[]),...(b.kind==='remote-controls'?['siteIds']:[]),...(['add','invite','access'].includes(String(b.kind))?['siteIds','workspaceIds',...('remoteAccess' in b?['remoteAccess']:[])]:[]),...(['add','password'].includes(String(b.kind))?['password']:[])];
   if('remoteAccess' in b && typeof b.remoteAccess!=='boolean')throw new AccessError(400,'Invalid remote access choice');
   if(Object.keys(b).sort().join(',')!==fields.sort().join(','))throw new AccessError(400,'Unexpected or missing account fields');
   if(['add','password'].includes(String(b.kind))&&(typeof b.password!=='string'||[...b.password].length<FLEET_MIN_PASSWORD_LENGTH||b.password.length>256))throw new AccessError(400,`New password must have at least ${FLEET_MIN_PASSWORD_LENGTH} characters`);
@@ -20,6 +20,7 @@ export function parseAdminAction(body:unknown,workspaceSites:Set<string>):{actio
     if((b.workspaceIds as string[]).some(id=>!workspaceSites.has(id)))throw new AccessError(400,'Full workspace is not enabled for that site');
   }
   if(b.kind==='remote-controls'&&(!Array.isArray(b.siteIds)||b.siteIds.length>16||b.siteIds.some(id=>typeof id!=='string'||!workspaceSites.has(id))))throw new AccessError(400,'Invalid remote control site selection');
+  if(b.kind==='lan-role'&&b.role!=='operator'&&b.role!=='technician')throw new AccessError(400,'Invalid LAN role');
   const {confirmationPassword,...action}=b;
   return {action:{...action,email} as FleetAccountAction,confirmationPassword:confirmationPassword as string};
 }

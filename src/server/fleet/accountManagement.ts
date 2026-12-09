@@ -15,6 +15,7 @@ export type FleetAccountAction =
   | {kind: 'access'; email: string; siteIds: string[]; workspaceIds?:string[]; remoteAccess?:boolean}
   | {kind: 'workspace'; email: string; siteIds: string[]}
   | {kind: 'remote-controls'; email: string; siteIds: string[]}
+  | {kind:'lan-role'; email:string; role:'operator'|'technician'}
   | {kind: 'password'; email: string; password: string}
   | {kind: 'administrator'; email:string; enabled:boolean}
   | {kind: 'remote'; email:string; remoteAccess:boolean}
@@ -50,7 +51,7 @@ export async function manageFleetAccount(file: string, sites: SiteEnrollment[], 
       const current=accounts.find(a=>a.id===actor.id);
       if(!current || current.disabled || current.fleetAdmin!==true || current.version!==actor.version)throw Error('Administrator access changed; sign in again');
       const target=accounts.find(a=>a.email===email);
-      if(action.kind!=='remote-controls' && (target?.id===actor.id || target?.fleetAdmin))throw Error('Administrator accounts must be managed from the server console');
+      if(action.kind!=='remote-controls' && action.kind!=='lan-role' && (target?.id===actor.id || target?.fleetAdmin))throw Error('Administrator accounts must be managed from the server console');
     }
     // Fleet stores must be separate from standalone control accounts.
     if (accounts.some(a => a.grants.some(g => !['telemetry.view', 'history.view','workspace.full'].includes(g.capability)))) throw new Error('Refusing a non-Fleet account store');
@@ -64,11 +65,13 @@ export async function manageFleetAccount(file: string, sites: SiteEnrollment[], 
     if (action.kind === 'add' || action.kind==='invite') {
       if (account) throw new Error('Account already exists; use password or access to change it');
       account = {id: randomUUID(), email, disabled: false, version: 1, password: await hashLocalPassword(action.kind==='add'?action.password:randomBytes(32).toString('base64url'),FLEET_MIN_PASSWORD_LENGTH), grants: []};
+      account.lanRole='technician';
       accounts.push(account);
     } else {
       if (!account) throw new Error('Account not found');
       if (account.version >= Number.MAX_SAFE_INTEGER) throw new Error('Account version exhausted');
       account.version++;
+      if(action.kind==='lan-role')account.lanRole=action.role;
       if (action.kind === 'password') account.password = await hashLocalPassword(action.password,FLEET_MIN_PASSWORD_LENGTH);
       if(action.kind==='redeem')account.password=await hashLocalPassword(action.password,FLEET_MIN_PASSWORD_LENGTH);
       if(action.kind==='password'||action.kind==='redeem'||action.kind==='disable')delete account.passwordSetup;
@@ -107,7 +110,7 @@ export async function manageFleetAccount(file: string, sites: SiteEnrollment[], 
     finally { await output.close(); }
     await rename(temporary, file); temporary = undefined;
     return {action: action.kind, email, version: account.version, disabled: account.disabled,
-      administrator:account.fleetAdmin===true,
+      administrator:account.fleetAdmin===true,lanRole:account.lanRole??'operator',
       remoteAccess:account.remoteAccess===true,remoteControlSites:account.remoteControlSites??[],pendingSetup:!!account.passwordSetup,
       ...(setupToken?{setupToken,setupExpiresAt:account.passwordSetup!.expiresAt}:{}),
       sites: account.grants.filter(g => g.capability === 'telemetry.view').map(g => g.siteId),workspaces:account.grants.filter(g=>g.capability==='workspace.full').map(g=>g.siteId)};
@@ -120,7 +123,7 @@ export async function manageFleetAccount(file: string, sites: SiteEnrollment[], 
 export async function listFleetAccounts(file: string) {
   const accounts = await readAccounts(file);
   return accounts.map(a => ({email: a.email, disabled: a.disabled, version: a.version,
-    administrator:a.fleetAdmin===true,
+    administrator:a.fleetAdmin===true,lanRole:a.lanRole??'operator',
     remoteAccess:a.remoteAccess===true,remoteControlSites:a.remoteControlSites??[],pendingSetup:!!a.passwordSetup,
     sites: a.grants.filter(g => g.capability === 'telemetry.view').map(g => g.siteId),workspaces:a.grants.filter(g=>g.capability==='workspace.full').map(g=>g.siteId)}));
 }

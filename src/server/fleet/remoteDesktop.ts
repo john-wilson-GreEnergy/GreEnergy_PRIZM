@@ -82,7 +82,7 @@ export function createRemoteDesktop(broker:FleetBroker,sessions:LocalSessions,op
    if(raw==='/api/fleet/workspace-monitor'&&req.method==='POST'){res.json(await sessions.monitoring(token));return;}
    if(!workspaceRouteAllowed(req.method,requestPath))throw new AccessError(403,'Route is not available in the enrolled workspace');
    // Shared guidance and administration remain local administrator operations.
-   if(req.method!=='GET'&&(requestPath.toLowerCase().startsWith('/api/local/troubleshooting/overrides')||requestPath.toLowerCase()==='/api/local/corrective-guidance'))throw new AccessError(403,'Use local administration for shared guidance changes');
+   if(req.method!=='GET'&&(requestPath.toLowerCase().startsWith('/api/local/troubleshooting/overrides')||['/api/local/corrective-guidance','/api/local/site-data/ems-notifications'].includes(requestPath.toLowerCase().replace(/\/+$/,''))))throw new AccessError(403,'Use local administration for shared guidance changes');
    if(req.method==='GET'&&(Number(req.headers['content-length']??0)!==0||req.headers['transfer-encoding']))throw new AccessError(400,'GET body refused');
    if(Number(req.headers['content-length']??0)>50*1024*1024)throw new AccessError(413,'Request body too large');
    const controlRequired=!monitoringWorkspaceRequest(req.method,requestPath);

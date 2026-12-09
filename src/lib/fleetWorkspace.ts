@@ -1,6 +1,7 @@
 import {remoteHome} from "./remoteExperience";
-export interface FleetWorkspaceContext {siteId:string;siteName:string;stationCode:string;blockIndex:number;fleetUrl:string;email:string;csrf:string;fullControl:boolean;remoteReadOnly?:boolean;remoteAccess?:boolean}
+export interface FleetWorkspaceContext {siteId:string;siteName:string;stationCode:string;blockIndex:number;fleetUrl:string;email:string;csrf:string;fullControl:boolean;lanRole?:'operator'|'technician';remoteReadOnly?:boolean;remoteAccess?:boolean}
 export function remoteWorkspacePrefix(pathname=typeof window==='undefined'?'':window.location.pathname){return /^\/desktop\/[A-Za-z0-9_-]{1,80}\//.exec(pathname)?.[0].slice(0,-1)??'';}
+export const technicianWorkspace=()=>context?.lanRole==='technician';
 export const remoteReadOnlyWorkspace=()=>!!remoteWorkspacePrefix()&&!(context?.remoteAccess===true&&context.fullControl===true&&context.remoteReadOnly===false);
 export const workspaceReadUrl=(url:string)=>remoteWorkspacePrefix()+url;
 export const remoteViewTabs=new Set(['overview','one-line','corrective-actions','arrays-strings','site-health','pcs-dashboard','feather-hvac','cell-history','site-analytics','troubleshooting-library']);
@@ -12,7 +13,7 @@ export async function refreshFleetWorkspace(){
   if(!response.ok)throw Error('Sign in to Fleet first, then resume this view.');
   const next=parseWorkspaceContext(await response.json(),window.location.origin);
   if(remoteWorkspacePrefix()&&remoteWorkspacePrefix()!=='/desktop/'+next.siteId)throw Error('Remote site identity mismatch');
-  if(context && (next.email!==context.email||next.fullControl!==context.fullControl)){window.location.reload();throw Error('Account access changed; reloading the workspace.');}
+  if(context && (next.email!==context.email||next.fullControl!==context.fullControl||next.lanRole!==context.lanRole)){window.location.reload();throw Error('Account access changed; reloading the workspace.');}
   context=next;return next;
 }
 export const getFleetWorkspace=()=>context;

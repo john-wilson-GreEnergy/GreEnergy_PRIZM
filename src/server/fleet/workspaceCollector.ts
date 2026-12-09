@@ -12,7 +12,7 @@ export function collectorWorkspace(token:string,identityMatches:()=>boolean,hand
     catch{return res.status(400).json({error:'Invalid workspace path'});}
     // Never expose this credential to legacy logging, adapters or responses.
     const actor=req.headers['x-prizm-guidance-actor'];
-    if(typeof actor==='string'&&actor.length<=200&&workspacePath(req.url)==='/api/local/corrective-guidance')res.locals.prizmGuidanceActor=actor;
+    if(typeof actor==='string'&&actor.length<=200&&['/api/local/corrective-guidance','/api/local/site-data/ems-notifications'].includes(workspacePath(req.url)))res.locals.prizmGuidanceActor=actor;
     delete req.headers['x-prizm-guidance-actor'];
     delete req.headers.authorization;
     handler(req,res,next);

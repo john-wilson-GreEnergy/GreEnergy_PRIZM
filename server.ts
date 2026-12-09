@@ -243,8 +243,27 @@ app.use((_req, res, next) => {
 });
 
 import lightbarRouter from "./src/server/lightbar/lightbarRoutes";
+import { buildEmsNotificationList } from "./src/server/notifications/emsNotificationList";
+import { translationStore } from "./src/server/notifications/translationStore";
+
+app.get("/api/local/site-data/ems-notifications", (_req,res) => {
+  const snapshot=prizmDataCoordinator.getSnapshotOrNull();
+  res.setHeader("Cache-Control","no-store");
+  try {
+    const translations=translationStore.read();
+    res.json({...buildEmsNotificationList(snapshot?.rawSources?.arrayNotifications ?? {}, snapshot?.rawSources?.statusCodes?.registeredStatusCodes, snapshot?.siteIdentity?.stationCode,Date.now(),translations.entries),revision:translations.revision,canEdit:!!res.locals.prizmGuidanceActor});
+  } catch { res.status(503).json({error:"EMS translation storage unavailable."}); }
+});
+app.put("/api/local/site-data/ems-notifications", (req,res) => {
+  const actor=res.locals.prizmGuidanceActor;
+  if(typeof actor!=="string"||!actor)return res.status(403).json({error:"A local administrator workspace is required."});
+  try { res.json({revision:translationStore.save(req.body?.code,req.body?.description,req.body?.revision,actor)}); }
+  catch(error){res.status(400).json({error:error instanceof Error?error.message:"Unable to save translation."});}
+});
 
 app.use("/api/local/lightbar", lightbarRouter);
+app.use("/api/local/clss", clssRuntime.clssRouter);
+clssRuntime.clssMonitor.start();
 app.use("/api/local/safety-fault-clear", safetyFaultClearRouter);
 app.use("/api/local/strings/dashboard", stringsDashboardRouter);
 app.use("/api/local/overview", overviewDiscoveryRouter);

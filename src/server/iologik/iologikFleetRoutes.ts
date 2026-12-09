@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   deployIoLogikConfiguration,
   deployIoLogikFirmware,
@@ -14,6 +16,16 @@ import {
 } from "./iologikFleetService";
 
 const router = Router();
+function devicePassword(value: unknown) {
+  if (typeof value === "string" && value.length) return value;
+  const directory = process.env.CREDENTIALS_DIRECTORY;
+  if (!directory) return value;
+  try { return readFileSync(join(directory, "feather-ssh"), "utf8") || value; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return value;
+  }
+}
 router.get('/operations', (_req, res) => res.json(getIoLogikOperation()));
 router.post('/configuration/import', (req, res) => {
   try {
@@ -44,7 +56,7 @@ router.post("/firmware/scan", async (req, res) => {
   try {
     const rows = await scanIoLogikFirmware({
       targetIps: req.body?.targetIps,
-      password: req.body?.password,
+      password: devicePassword(req.body?.password),
     });
     res.json({ success: true, scannedAt: getIoLogikLastScan()?.scannedAt, rows, lastScan: getIoLogikLastScan() });
   } catch (error: any) {
@@ -101,7 +113,7 @@ router.post("/configuration/apply", async (req, res) => {
         .json({ success: false, error: "Select at least one target." });
     const results = await deployIoLogikConfiguration({
       targetIps,
-      password: req.body?.password,
+      password: devicePassword(req.body?.password),
     });
     res.json({
       success: results.every((row) => row.success),
@@ -129,7 +141,7 @@ router.post("/firmware/apply", async (req, res) => {
         .json({ success: false, error: "Select at least one target." });
     const result = await deployIoLogikFirmware({
       targetIps,
-      password: req.body?.password,
+      password: devicePassword(req.body?.password),
     });
     res.json({
       success: result.results.every((row) => row.success),

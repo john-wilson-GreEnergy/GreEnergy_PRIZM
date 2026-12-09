@@ -13,6 +13,7 @@ export interface LocalAccount {
   remoteAccess?: boolean;
   /** Explicit opt-in, independent of LAN workspace and administrator rights. */
   remoteControlSites?: string[];
+  lanRole?: 'operator'|'technician';
   passwordSetup?: {digest:string; expiresAt:number};
 }
 const capabilities = new Set(['telemetry.view','history.view','diagnostics.acquire','diagnostics.record','storage.manage',
@@ -23,6 +24,7 @@ export function parseAccounts(raw: unknown): LocalAccount[] {
   if (!Array.isArray(raw) || !raw.length || raw.length > 256) throw new Error('Invalid local account store');
   const ids = new Set<string>(), names = new Set<string>();
   for (const row of raw) {
+    if(object(row)&&row.lanRole!==undefined&&row.lanRole!=='operator'&&row.lanRole!=='technician')throw Error('Invalid LAN role');
     if(object(row) && row.remoteAccess!==undefined && typeof row.remoteAccess!=='boolean')throw Error('Invalid remote access flag');
     if(object(row) && row.remoteControlSites!==undefined && (!Array.isArray(row.remoteControlSites)||row.remoteControlSites.length>16||row.remoteControlSites.some(id=>!identifier(id))||new Set(row.remoteControlSites).size!==row.remoteControlSites.length))throw Error('Invalid remote control sites');
     if(object(row) && row.passwordSetup!==undefined && (!object(row.passwordSetup)||typeof row.passwordSetup.digest!=='string'||!/^[a-f0-9]{64}$/.test(row.passwordSetup.digest)||!Number.isSafeInteger(row.passwordSetup.expiresAt)||Number(row.passwordSetup.expiresAt)<=0||row.fleetAdmin===true))throw Error('Invalid password setup');

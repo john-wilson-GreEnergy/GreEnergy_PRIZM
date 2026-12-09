@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {SitePowerFlow} from './SitePowerFlow';
 import './sitePowerFlow.css';
-import {remoteReadOnlyWorkspace} from '../lib/fleetWorkspace';
+import {remoteReadOnlyWorkspace,technicianWorkspace} from '../lib/fleetWorkspace';
 import { formatTemperatureF, celsiusToFahrenheit } from "../utils/temperatureScale";
 import { getDashboardConnectionStatus } from "../utils/statusDisplay";
 import {
@@ -4260,7 +4260,7 @@ const [runtimeCorrectiveSummary, setRuntimeCorrectiveSummary] = useState<any>(nu
             </span>
           </div>
           <button
-            hidden={remoteReadOnlyWorkspace()}
+            hidden={remoteReadOnlyWorkspace()||technicianWorkspace()}
             onClick={() => setIsAdvancedMode(!isAdvancedMode)}
             className={`flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded border transition-colors ${
               isAdvancedMode

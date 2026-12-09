@@ -49,7 +49,7 @@ export class LocalSessions {
       return {token,csrf};
     } finally {this.hashing--;}
   }
-  async authenticate(token: string | undefined, touch = true): Promise<{principal: VerifiedPrincipal; csrf: string; email: string; idleExpiresAt: number; administrator:boolean; accountVersion:number}> {
+  async authenticate(token: string | undefined, touch = true): Promise<{principal: VerifiedPrincipal; csrf: string; email: string; idleExpiresAt: number; administrator:boolean; lanRole:'operator'|'technician'; accountVersion:number}> {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AccessError(401,'Sign-in required');
     const key = digest(token), session = this.sessions.get(key), now = this.clock();
     if (!session || session.issuedAt > now || session.expiresAt <= now || now - session.touchedAt >= this.idleTimeoutMs) {
@@ -68,7 +68,7 @@ export class LocalSessions {
       // Once control access expires, activity cannot unlock it without a password.
       if(checkedAt-session.controlTouchedAt<this.controlTimeoutMs)session.controlTouchedAt=checkedAt;
     }
-    return {email:account.email,administrator:account.fleetAdmin===true,accountVersion:account.version,idleExpiresAt:Math.min(session.expiresAt,session.touchedAt+this.idleTimeoutMs),csrf:session.csrf,principal:{subject:session.subject,sessionId:session.sessionId,state:'active',issuedAt:session.issuedAt,expiresAt:session.expiresAt,grants:structuredClone(account.grants)}};
+    return {email:account.email,administrator:account.fleetAdmin===true,lanRole:account.lanRole??'operator',accountVersion:account.version,idleExpiresAt:Math.min(session.expiresAt,session.touchedAt+this.idleTimeoutMs),csrf:session.csrf,principal:{subject:session.subject,sessionId:session.sessionId,state:'active',issuedAt:session.issuedAt,expiresAt:session.expiresAt,grants:structuredClone(account.grants)}};
   }
   async monitoring(token:string|undefined){
     const auth=await this.authenticate(token,false);

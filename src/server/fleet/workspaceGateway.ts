@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {Transform} from 'node:stream';
 import {LocalSessions,AccessError} from '../security/localSessions';
 import type {Collector} from './CollectorPoller';
+import {operatorOnlyWorkspacePath} from './operatorOnlyWorkspacePath';
 import {fleetSessionToken,requireFullWorkspace,workspacePath,workspaceRouteAllowed,passiveWorkspaceGet,monitoringWorkspaceRequest,type WorkspaceEnrollment} from './workspaceAccess';
 import {validateFleetOrigin} from './fleetApp';
 import type {WorkspaceUi} from './workspaceUi';
@@ -154,16 +155,16 @@ export function createWorkspaceGateway(sessions:LocalSessions,collector:Collecto
       if(req.headers.host!==origin.host || (req.headers.origin && req.headers.origin!==origin.origin) ||
         (!req.secure && !(allowLoopbackHttp && origin.protocol==='http:' && loopback)))throw new AccessError(403,'Trusted workspace origin required');
       const path=workspacePath(req.url),token=fleetSessionToken(req);
-      const recheck=async()=>{const auth=await sessions.authenticate(token,false);requireFullWorkspace(auth.principal,collector);return auth;};
+      const recheck=async()=>{const auth=await sessions.authenticate(token,false);requireFullWorkspace(auth.principal,collector);if(auth.lanRole==='technician'&&operatorOnlyWorkspacePath(req.method,path))throw new AccessError(403,'Operator access required');return auth;};
       const auth=await recheck();
       if(req.method!=='GET'&&path.startsWith('/api/local/troubleshooting/overrides')&&!auth.administrator)throw new AccessError(403,'Local administrator access required');
-      if(path==='/api/local/corrective-guidance'){
+      if(['/api/local/corrective-guidance','/api/local/site-data/ems-notifications'].includes(path.toLowerCase().replace(/\/+$/,''))){
         if(req.method!=='GET'&&!auth.administrator)throw new AccessError(403,'Local administrator access required');
         if(auth.administrator)res.locals.prizmGuidanceActor=auth.principal.subject;
       }
       if(path==='/api/fleet/workspace-context' && req.method==='GET' && !req.url.includes('?')){
         res.json({siteId:collector.siteId,siteName:collector.name,stationCode:collector.stationCode,blockIndex:collector.blockIndex,
-          fleetUrl:fleet.origin+'/#site='+encodeURIComponent(collector.siteId),email:auth.email,csrf:auth.csrf,fullControl:true,...(workspaceUi?{uiRelease:workspaceUi.releaseId}:{}),...await sessions.status(token)});return;
+          fleetUrl:fleet.origin+'/#site='+encodeURIComponent(collector.siteId),email:auth.email,csrf:auth.csrf,fullControl:true,lanRole:auth.lanRole,...(workspaceUi?{uiRelease:workspaceUi.releaseId}:{}),...await sessions.status(token)});return;
       }
       if(req.method!=='GET' || !passiveWorkspaceGet(path)){
         if(req.headers.origin && req.headers.origin!==origin.origin)throw new AccessError(403,'Same-origin request required');
