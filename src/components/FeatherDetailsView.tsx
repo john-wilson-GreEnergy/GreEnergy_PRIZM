@@ -363,6 +363,23 @@ export default function FeatherDetailsView({
   }, [topologyData, selectedDevice]);
 
   const dynamicSensorRows = useMemo(() => {
+    if (resolvedSegment.segmentType === "CS") {
+      if (!matchingRow) return [];
+      const cells = [
+        ...Object.entries(matchingRow.comStatus ?? {}).map(([key,cell])=>({key,cell,isDoor:false})),
+        ...Object.entries(matchingRow.doorSensors ?? {}).map(([key,cell])=>({key,cell,isDoor:true})),
+        ...Object.entries(matchingRow.otherSensors ?? {}).map(([key,cell])=>({key,cell,isDoor:false})),
+        ...Object.entries(matchingRow.emergencySensors ?? {}).map(([key,cell])=>({key,cell,isDoor:false})),
+      ];
+      return cells.flatMap(({key,cell,isDoor})=>{
+        const point=cell as {applicable?:boolean;monitoredByProfile?:boolean;contributesToHealth?:boolean;communicating?:boolean;tripped?:boolean;displayName?:string;friendlyName?:string;label?:string;displayValue?:string}|null;
+        if(!point||point.applicable===false||(viewMode==="profile"&&(point.monitoredByProfile===false||point.contributesToHealth===false)))return [];
+        const value=point.communicating===false?null:point.tripped??null;
+        const isUnmonitored=point.monitoredByProfile===false;
+        return [{label:point.displayName||point.label||point.friendlyName||key,cell:point,isDoor,value,tripped:value,isUnmonitored,type:isDoor?"Door":"Status",
+          displayValue:isUnmonitored?"NOT MONITORED":value===null?"UNKNOWN":point.displayValue||(isDoor?(value?"OPEN":"CLOSED"):(value?"ACTIVE":"NORMAL"))}];
+      });
+    }
     if (topologyUi.showStack750DetectorList && resolvedSegment.segmentType === "ES") {
       const other = matchingRow?.otherSensors || {};
       const doors = matchingRow?.doorSensors || {};
@@ -993,6 +1010,7 @@ export default function FeatherDetailsView({
             </div>
           ) : (
             <div className="overflow-y-auto max-h-[300px] divide-y divide-white/5 pr-1">
+              {resolvedSegment.segmentType === "CS" && !dynamicSensorRows.length && <p className="py-2 text-xs text-prizm-text-muted">{matchingRow ? "No sensor points in this view." : "Site Health topology unavailable for this Collection Segment."}</p>}
               {dynamicSensorRows.map((s: any, idx) => {
                 let badgeClass = "bg-black/30 text-prizm-text-muted/60";
                 let textValue = s.displayValue || "--";
